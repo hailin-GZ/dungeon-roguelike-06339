@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>雾窟回廊 · 浏览器原生 Canvas roguelike 地牢</title>
+<style>
+  :root {
+    --bg: #0b0e14; --panel: #12161f; --line: #232b3a;
+    --ink: #d8dde8; --dim: #8a93a6; --gold: #d9a441;
+    --hp: #c0392b; --copper: #c98d5a;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    background: var(--bg); color: var(--ink);
+    font: 14px/1.5 "Segoe UI", "Microsoft YaHei", sans-serif;
+    display: flex; flex-direction: column; min-height: 100vh;
+  }
+  header {
+    padding: 8px 14px; border-bottom: 1px solid var(--line);
+    display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap;
+  }
+  header h1 { font-size: 18px; color: var(--gold); letter-spacing: 2px; }
+  header .meta { color: var(--dim); font-size: 13px; }
+  header .meta b { color: var(--ink); }
+  main { flex: 1; display: flex; gap: 10px; padding: 10px 14px; min-height: 0; }
+  aside {
+    width: 190px; flex: none; background: var(--panel);
+    border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px;
+    display: flex; flex-direction: column; gap: 8px; font-size: 13px;
+  }
+  aside h2 { font-size: 12px; color: var(--dim); letter-spacing: 1px; font-weight: 600; }
+  .bar { height: 14px; background: #1a1013; border: 1px solid #3a2426; border-radius: 3px; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--hp); transition: width .15s; }
+  .hpnum { font-size: 12px; color: var(--dim); }
+  .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 8px; }
+  .stats span { color: var(--dim); }
+  .stats b { color: var(--ink); font-weight: 600; }
+  .inv b { color: var(--copper); }
+  #minimap { border: 1px solid var(--line); border-radius: 3px; image-rendering: pixelated; }
+  #stage { flex: 1; display: flex; flex-direction: column; gap: 8px; min-width: 0; align-items: center; }
+  #view { background: #05070b; border: 1px solid var(--line); border-radius: 4px; }
+  #log {
+    width: 100%; max-width: 720px; background: var(--panel);
+    border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px;
+    font-size: 12.5px; color: var(--dim); min-height: 108px;
+  }
+  #log p:last-child { color: var(--ink); }
+  footer {
+    padding: 6px 14px; border-top: 1px solid var(--line);
+    color: var(--dim); font-size: 12px;
+  }
+  footer b { color: var(--ink); }
+  #overlay {
+    position: fixed; inset: 0; background: rgba(5, 7, 11, .82);
+    display: flex; align-items: center; justify-content: center; z-index: 50;
+  }
+  #overlay[hidden] { display: none; }
+  #overlay .card {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+    padding: 22px 30px; max-width: 460px; box-shadow: 0 8px 40px rgba(0,0,0,.6);
+  }
+  #overlay h3 { color: var(--gold); margin-bottom: 10px; font-size: 17px; }
+  #overlay p, #overlay li { font-size: 13.5px; color: var(--ink); }
+  #overlay ul { margin: 8px 0 8px 18px; }
+  #overlay .hint { color: var(--dim); margin-top: 12px; font-size: 12.5px; }
+  @media (max-width: 700px) {
+    main { flex-direction: column; padding: 8px; }
+    aside { width: 100%; flex-direction: row; flex-wrap: wrap; gap: 10px; }
+    aside h2 { display: none; }
+    #hud-left { flex: 1; min-width: 140px; }
+    #minimap { order: 9; }
+    #stage { flex: none; }
+  }
+</style>
+</head>
+<body>
+  <header>
+    <h1>雾窟回廊</h1>
+    <span class="meta">第 <b id="m-floor">1</b> / 3 层 · 回合 <b id="m-turn">0</b> ·
+      种子 <b id="m-seed">—</b></span>
+  </header>
+  <main>
+    <aside>
+      <div id="hud-left">
+        <h2>状态</h2>
+        <div class="bar"><i id="hpbar" style="width:100%"></i></div>
+        <div class="hpnum">生命 <b id="s-hp">24</b>/<b id="s-maxhp">24</b></div>
+        <div class="stats">
+          <span>等级</span><b id="s-lv">1</b>
+          <span>经验</span><b id="s-xp">0/12</b>
+          <span>攻击</span><b id="s-atk">5</b>
+          <span>防御</span><b id="s-def">1</b>
+        </div>
+      </div>
+      <div class="inv">
+        <h2>背包</h2>
+        <div>药水 ×<b id="i-potion">1</b> · 炸药 ×<b id="i-bomb">1</b> · 铜钥匙 ×<b id="i-key">0</b></div>
+      </div>
+      <div>
+        <h2>小地图</h2>
+        <canvas id="minimap" width="96" height="60"></canvas>
+      </div>
+    </aside>
+    <section id="stage">
+      <canvas id="view"></canvas>
+      <div id="log" aria-live="polite"></div>
+    </section>
+  </main>
+  <footer>移动 <b>方向键 / WASD</b> · 原地等待 <b>空格</b> · 喝药水 <b>Q</b> · 朝面对方向用炸药 <b>E</b> ·
+    帮助 <b>H</b> · 暂停 <b>P</b> · 重开 <b>R</b></footer>
+  <div id="overlay" hidden>
+    <div class="card">
+      <h3 id="ov-title"></h3>
+      <div id="ov-body"></div>
+      <p class="hint" id="ov-hint"></p>
+    </div>
+  </div>
+  <script src="core.js"></script>
+  <script>
+  (function () {
+    'use strict';
+    var M = window.Mist;
+    var W = M.W, H = M.H;
+    var DEFAULT_SEED = 15351;
+    var cv = document.getElementById('view');
+    var mm = document.getElementById('minimap');
+    var ctx = null, mmCtx = null;
+    try { ctx = cv.getContext ? cv.getContext('2d') : null; } catch (e) { ctx = null; }
+    try { mmCtx = mm.getContext ? mm.getContext('2d') : null; } catch (e) { mmCtx = null; }
+
+    var COLORS = {
+      wall: '#26304a', floor: '#3a3430', stairs: '#d9a441', door: '#b06a3a',
+      player: '#f2f2f2', rat: '#b9b9a6', bat: '#9c7ad1', skeleton: '#e4e0d0',
+      ogre: '#d15a4a', potion: '#e05c5c', key: '#c98d5a', bomb: '#d1a04a'
+    };
+
+    var state = M.newGame(DEFAULT_SEED);
+    var helpOn = false, paused = false;
+    var lastRenderError = null;
+
+    /* ------------------------------------------------------------- 渲染 */
+    function tileSize() {
+      var stage = cv.parentElement;
+      var availW = Math.max(280, stage.clientWidth || window.innerWidth || 800);
+      var availH = Math.max(220, (window.innerHeight || 900) - 300);
+      var t = Math.floor(Math.min(availW / W, availH / H));
+      return Math.max(7, Math.min(22, t));
+    }
+    function render() {
+      if (!ctx) return;
+      try {
+        var t = tileSize();
+        if (cv.width !== W * t || cv.height !== H * t) { cv.width = W * t; cv.height = H * t; }
+        ctx.fillStyle = '#05070b';
+        ctx.fillRect(0, 0, cv.width, cv.height);
+        var i, x, y, v, c;
+        for (y = 0; y < H; y++) for (x = 0; x < W; x++) {
+          i = y * W + x;
+          if (!state.seen[i]) continue;
+          v = state.tiles[i];
+          c = v === M.T_WALL ? COLORS.wall : v === M.T_STAIRS ? COLORS.stairs
+            : v === M.T_DOOR ? COLORS.door : COLORS.floor;
+          ctx.fillStyle = c;
+          ctx.fillRect(x * t, y * t, t, t);
+        }
+        /* 看过但不在当前视野的格子上蒙一层暗影 */
+        ctx.fillStyle = 'rgba(5,7,11,0.62)';
+        for (y = 0; y < H; y++) for (x = 0; x < W; x++) {
+          i = y * W + x;
+          if (state.seen[i] && !state.visible[i]) ctx.fillRect(x * t, y * t, t, t);
+        }
+        /* 实体（仅当前视野内可见） */
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.font = Math.floor(t * 0.8) + 'px monospace';
+        var ch, col;
+        for (i = 0; i < state.items.length; i++) {
+          var it = state.items[i];
+          if (!state.visible[it.y * W + it.x]) continue;
+          ch = M.ITEM_INFO[it.type].ch; col = COLORS[it.type];
+          ctx.fillStyle = col; ctx.fillText(ch, it.x * t + t / 2, it.y * t + t / 2 + 1);
+        }
+        for (i = 0; i < state.monsters.length; i++) {
+          var mo = state.monsters[i];
+          if (mo.hp <= 0 || !state.visible[mo.y * W + mo.x]) continue;
+          ctx.fillStyle = COLORS[mo.type];
+          ctx.fillText(M.MONSTERS[mo.type].ch, mo.x * t + t / 2, mo.y * t + t / 2 + 1);
+        }
+        if (state.visible[state.player.y * W + state.player.x] || true) {
+          ctx.fillStyle = COLORS.player;
+          ctx.fillText('@', state.player.x * t + t / 2, state.player.y * t + t / 2 + 1);
+        }
+        renderMinimap();
+        lastRenderError = null;
+      } catch (e) { lastRenderError = String(e && e.message || e); }
+    }
+    function renderMinimap() {
+      if (!mmCtx) return;
+      var s = 2;
+      mmCtx.fillStyle = '#05070b';
+      mmCtx.fillRect(0, 0, mm.width, mm.height);
+      for (var y = 0; y < H; y++) for (var x = 0; x < W; x++) {
+        var i = y * W + x;
+        if (!state.seen[i]) continue;
+        var v = state.tiles[i];
+        mmCtx.fillStyle = v === M.T_WALL ? '#26304a' : v === M.T_STAIRS ? '#d9a441'
+          : v === M.T_DOOR ? '#b06a3a' : '#4a4436';
+        mmCtx.fillRect(x * s, y * s, s, s);
+      }
+      mmCtx.fillStyle = '#f2f2f2';
+      mmCtx.fillRect(state.player.x * s - 1, state.player.y * s - 1, s + 2, s + 2);
+    }
+
+    /* ------------------------------------------------------------- HUD */
+    function syncHud() {
+      var p = state.player;
+      document.getElementById('m-floor').textContent = state.floorNum;
+      document.getElementById('m-turn').textContent = state.turn;
+      document.getElementById('m-seed').textContent = state.seed;
+      document.getElementById('hpbar').style.width =
+        Math.max(0, Math.round(100 * p.hp / p.maxHp)) + '%';
+      document.getElementById('s-hp').textContent = p.hp;
+      document.getElementById('s-maxhp').textContent = p.maxHp;
+      document.getElementById('s-lv').textContent = p.level;
+      document.getElementById('s-xp').textContent = p.xp + '/' + M.xpNextFor(p.level);
+      document.getElementById('s-atk').textContent = p.atk;
+      document.getElementById('s-def').textContent = p.def;
+      document.getElementById('i-potion').textContent = p.potions;
+      document.getElementById('i-bomb').textContent = p.bombs;
+      document.getElementById('i-key').textContent = p.keys;
+      var log = document.getElementById('log');
+      log.innerHTML = '';
+      var tail = state.log.slice(-8);
+      for (var i = 0; i < tail.length; i++) {
+        var line = document.createElement('p');
+        line.textContent = tail[i];
+        log.appendChild(line);
+      }
+      updateOverlay();
+    }
+    function updateOverlay() {
+      var ov = document.getElementById('overlay');
+      var title = document.getElementById('ov-title');
+      var body = document.getElementById('ov-body');
+      var hint = document.getElementById('ov-hint');
+      if (helpOn) {
+        ov.hidden = false;
+        title.textContent = '操作帮助';
+        body.innerHTML = '<ul>' +
+          '<li>方向键 / WASD：在网格上移动一格（撞向怪物即攻击）</li>' +
+          '<li>空格：原地等待一回合</li>' +
+          '<li>Q：喝治疗药水（恢复 ' + M.RULES.potionHeal + ' 点生命）</li>' +
+          '<li>E：朝当前面对的方向放置炸药，炸开石墙或封门</li>' +
+          '<li>走上石阶进入下一层；第 3 层的出口被铜锁封门，需要铜钥匙</li>' +
+          '<li>杀死怪物获得经验，升级会痊愈并提升攻击</li>' +
+          '<li>H 关闭帮助 · P 暂停 · R 重开一局</li></ul>';
+        hint.textContent = '';
+        return;
+      }
+      if (state.phase === 'dead') {
+        ov.hidden = false;
+        title.textContent = '你倒下了';
+        body.innerHTML = '<p>你停在了第 ' + state.floorNum + ' 层，共行动 ' + state.turn +
+          ' 回合。雾窟吞没了灯光……</p>';
+        hint.textContent = '按 R 或回车，带着新的种子再来一局。';
+        return;
+      }
+      if (state.phase === 'win') {
+        ov.hidden = false;
+        title.textContent = '逃出生天';
+        body.innerHTML = '<p>你穿过了三层的雾窟回廊，共行动 ' + state.turn + ' 回合。</p>';
+        hint.textContent = '按 R 或回车，挑战下一个种子。';
+        return;
+      }
+      if (paused) {
+        ov.hidden = false;
+        title.textContent = '已暂停';
+        body.innerHTML = '<p>雾窟静止了。按 P 继续。</p>';
+        hint.textContent = '';
+        return;
+      }
+      ov.hidden = true;
+    }
+
+    /* ------------------------------------------------------------ 输入 */
+    var KEYMAP = {
+      ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0],
+      w: [0, -1], s: [0, 1], a: [-1, 0], d: [1, 0],
+      W: [0, -1], S: [0, 1], A: [-1, 0], D: [1, 0]
+    };
+    function act(a) {
+      if (state.phase !== 'play' || paused || helpOn) return null;
+      var r = M.doTurn(state, a);
+      syncHud(); render();
+      return r;
+    }
+    function handleKey(k) {
+      if (k === 'h' || k === 'H') { helpOn = !helpOn; paused = false; syncHud(); render(); return 'help'; }
+      if (helpOn) return null;
+      if (k === 'p' || k === 'P') { paused = !paused; syncHud(); render(); return 'pause'; }
+      if (k === 'r' || k === 'R' || ((state.phase === 'dead' || state.phase === 'win') && (k === 'Enter' || k === ' '))) {
+        state = M.restart(state); paused = false;
+        syncHud(); render(); return 'restart';
+      }
+      if (paused) return null;
+      if (state.phase !== 'play') return null;
+      var dir = KEYMAP[k];
+      if (dir) { act({ type: 'move', dx: dir[0], dy: dir[1] }); syncHud(); render(); return 'move'; }
+      if (k === ' ') { act({ type: 'wait' }); syncHud(); render(); return 'wait'; }
+      if (k === 'q' || k === 'Q') { act({ type: 'potion' }); syncHud(); render(); return 'potion'; }
+      if (k === 'e' || k === 'E') {
+        act({ type: 'bomb', dx: state.player.facing[0], dy: state.player.facing[1] });
+        syncHud(); render(); return 'bomb';
+      }
+      return null;
+    }
+    window.addEventListener('keydown', function (ev) {
+      if (ev.key === 'ArrowUp' || ev.key === 'ArrowDown' || ev.key === 'ArrowLeft' || ev.key === 'ArrowRight' || ev.key === ' ') {
+        ev.preventDefault();
+      }
+      handleKey(ev.key);
+    });
+    window.addEventListener('resize', render);
+
+    /* ---------------------------------------------------- 测试/调试接口 */
+    window.GAME = {
+      Mist: M,
+      version: M.VERSION,
+      canvas: cv,
+      state: function () { return state; },
+      act: act,
+      key: handleKey,
+      render: render,
+      renderError: function () { return lastRenderError; },
+      restart: function () { state = M.restart(state); paused = false; syncHud(); render(); return state; },
+      setPaused: function (v) { paused = !!v; syncHud(); }
+    };
+
+    syncHud(); render();
+  })();
+  </script>
+</body>
+</html>

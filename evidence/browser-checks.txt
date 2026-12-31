@@ -1,0 +1,14 @@
+chrome: Chrome/159.0.8154.113
+overview: title=雾窟回廊 · 浏览器原生 Canvas roguelike 地牢 game=true canvas=[864,540] floor=1 hp=24 seed=15351 monsters=7 overflowX=false
+# screenshot saved: screenshot-floor1.png
+walk-12: moves=12 turn=12 hp=24 floor=1 logN=1 phase=play
+# screenshot saved: screenshot-after-walk.png
+help: shown=true title=操作帮助
+# screenshot saved: screenshot-help.png
+mobile-390: innerW=390 scrollWidth=390 canvas=[336,…] overflowX=false
+# screenshot saved: screenshot-mobile-390.png
+death-restart: dead=true overlay=true newSeed=15452 phase=play floor=1
+standalone: game=true externalScripts=0 floor=1 renderError=null
+# screenshot saved: screenshot-standalone.png
+console-errors: 0
+sanity: PASS
